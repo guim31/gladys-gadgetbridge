@@ -220,3 +220,59 @@ test('the newest SQLite file of the folder is chosen, one sub-folder down too', 
     (err) => err instanceof SourceError && err.kind === 'noFile',
   );
 });
+
+test('Zepp OS Amazfit (extended samples): code 120 is sleep, 123 awake', () => {
+  const reading = read({
+    edit(db) {
+      db.exec("UPDATE DEVICE SET TYPE_NAME = 'AMAZFITGTR4' WHERE _id = 1");
+      db.exec('DELETE FROM MI_BAND_ACTIVITY_SAMPLE');
+      const sample = db.prepare(
+        'INSERT INTO HUAMI_EXTENDED_ACTIVITY_SAMPLE VALUES (?, 1, 1, 0, ?, ?, 60, NULL, NULL, NULL, NULL)',
+      );
+      for (let t = at(17, '22:00'); t < at(18, '09:00'); t += 60) {
+        const kind =
+          t < at(17, '23:00') ? 1 : t < at(18, '05:00') ? 120 : t < at(18, '06:00') ? 123 : 64;
+        sample.run(t, kind === 64 ? 10 : 0, kind);
+      }
+    },
+  });
+  const bip = byName(reading)['Amazfit Bip'];
+  assert.equal(bip.sleepMinutes, 360);
+  assert.equal(bip.steps, 1800);
+});
+
+test('last night stays until the next one is over: no drop at midnight', () => {
+  const night = (now) => byName(read({}, now))['Amazfit Bip'].sleepMinutes;
+  assert.equal(night(at(18, '23:59') * 1000), 420);
+  // 19 Nov 00:30 and 03:00: the user is awake, then asleep: still last night.
+  const awakeThenAsleep = (now) =>
+    byName(
+      read(
+        {
+          edit(db) {
+            const sample = db.prepare(
+              'INSERT INTO MI_BAND_ACTIVITY_SAMPLE VALUES (?, 1, 1, 10, 0, ?, 60)',
+            );
+            for (let t = at(18, '09:30'); t < now / 1000; t += 60) {
+              sample.run(t, t < at(19, '01:00') ? 1 : 9);
+            }
+          },
+        },
+        now,
+      ),
+    )['Amazfit Bip'].sleepMinutes;
+  assert.equal(awakeThenAsleep(Date.parse('2026-11-19T00:30:00+01:00')), 420);
+  assert.equal(awakeThenAsleep(Date.parse('2026-11-19T03:00:00+01:00')), 420);
+  // The Xiaomi band: its session is written at the wake-up.
+  assert.equal(
+    byName(read({}, Date.parse('2026-11-19T03:00:00+01:00')))['Xiaomi Smart Band 8'].sleepMinutes,
+    431,
+  );
+});
+
+test('a heart rate or battery level days old is left out', () => {
+  const later = byName(read({}, NOW + 4 * 24 * 3600 * 1000))['Amazfit Bip'];
+  assert.equal(later.heartRate, null);
+  assert.equal(later.battery, null);
+  assert.equal(later.restingHeartRate, null);
+});

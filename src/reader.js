@@ -35,6 +35,10 @@ const HEART_RATE_MAX = 250;
 const RESTING_MAX = 200;
 // A resting heart rate older than this is not "the" resting heart rate.
 const RESTING_MAX_AGE_MS = 3 * 24 * 60 * 60 * 1000;
+// Past these ages a heart rate or a battery level is no longer "the current
+// one" (a watch left in a drawer): left out rather than republished as fresh.
+const HEART_RATE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+const BATTERY_MAX_AGE_MS = 3 * 24 * 60 * 60 * 1000;
 // A sample covers the time until the next one, at most this long (a gap
 // means the watch was off the wrist or out of range).
 const SAMPLE_MAX_SECONDS = 15 * 60;
@@ -46,9 +50,12 @@ const SAMPLE_DEFAULT_SECONDS = 60;
 const HUAMI = { sleep: new Set([9, 11]), carry: new Set([0, 10]), mask: 0xf };
 // Gadgetbridge's ActivityKind codes: light, deep, REM (awake excluded).
 const ACTIVITY_KIND = { sleep: new Set([0x2, 0x4, 0x01000000]), carry: new Set(), mask: null };
+// Zepp OS Amazfit (HuamiExtendedSampleProvider): 120 sleep, 121-122 deep and
+// REM when the app refined them; 123 is awake.
+const HUAMI_EXTENDED = { sleep: new Set([120, 121, 122]), carry: new Set(), mask: null };
 const SLEEP_KINDS = {
   MI_BAND_ACTIVITY_SAMPLE: HUAMI,
-  HUAMI_EXTENDED_ACTIVITY_SAMPLE: HUAMI,
+  HUAMI_EXTENDED_ACTIVITY_SAMPLE: HUAMI_EXTENDED,
   BANGLE_JSACTIVITY_SAMPLE: ACTIVITY_KIND,
   PINE_TIME_ACTIVITY_SAMPLE: ACTIVITY_KIND,
 };
@@ -56,7 +63,7 @@ const SLEEP_KINDS = {
 const SLEEP_EXCLUDED_TYPES = new Set(['MIBAND']);
 
 export class ReadError extends Error {
-  /** @param {'notSqlite'|'notGadgetbridge'} kind */
+  /** @param {'notSqlite'|'notGadgetbridge'|'corrupt'} kind */
   constructor(kind, message) {
     super(message);
     this.kind = kind;
@@ -72,16 +79,23 @@ const SAFE_NAME = /^[A-Z0-9_]+$/;
 export function windows(now) {
   const dayStart = new Date(now);
   dayStart.setHours(0, 0, 0, 0);
-  // The night that ends today: from 18:00 yesterday to noon today.
-  const nightStart = new Date(now);
-  nightStart.setDate(nightStart.getDate() - 1);
-  nightStart.setHours(18, 0, 0, 0);
-  const nightEnd = new Date(now);
-  nightEnd.setHours(12, 0, 0, 0);
+  const night = (daysBack) => {
+    // The night that ends `daysBack` days ago: from 18:00 the day before to noon.
+    const start = new Date(now);
+    start.setDate(start.getDate() - 1 - daysBack);
+    start.setHours(18, 0, 0, 0);
+    const end = new Date(now);
+    end.setDate(end.getDate() - daysBack);
+    end.setHours(12, 0, 0, 0);
+    return { nightStart: start.getTime(), nightEnd: Math.min(end.getTime(), now) };
+  };
+  const tonight = night(0);
   return {
     dayStart: dayStart.getTime(),
-    nightStart: nightStart.getTime(),
-    nightEnd: Math.min(nightEnd.getTime(), now),
+    ...tonight,
+    // Before noon, the night that ends today may still be going on.
+    open: tonight.nightEnd === now,
+    previous: night(1),
   };
 }
 
@@ -118,6 +132,12 @@ export function readExport(path, { now }) {
   }
   try {
     return readDatabase(db, now);
+  } catch (err) {
+    if (err instanceof ReadError) {
+      throw err;
+    }
+    // A copy taken while the sync tool was still writing, or a damaged file.
+    throw new ReadError('corrupt', `the database cannot be read (${err.code ?? err.message})`);
   } finally {
     db.close();
   }
@@ -214,10 +234,11 @@ function readDatabase(db, now) {
       if (columns(activity.table).has('HEART_RATE')) {
         const hr = one(
           `SELECT TIMESTAMP AS at, HEART_RATE AS bpm FROM "${activity.table}"
-            WHERE DEVICE_ID = ? AND HEART_RATE BETWEEN ? AND ? AND TIMESTAMP <= ?
+            WHERE DEVICE_ID = ? AND HEART_RATE BETWEEN ? AND ? AND TIMESTAMP BETWEEN ? AND ?
             ORDER BY TIMESTAMP DESC LIMIT 1`,
           HEART_RATE_MIN,
           HEART_RATE_MAX,
+          Math.floor((now - HEART_RATE_MAX_AGE_MS) / 1000),
           nowSeconds,
         );
         if (hr) {
@@ -229,10 +250,11 @@ function readDatabase(db, now) {
     for (const table of heartRateTables) {
       const hr = one(
         `SELECT TIMESTAMP AS at, HEART_RATE AS bpm FROM "${table}"
-          WHERE DEVICE_ID = ? AND HEART_RATE BETWEEN ? AND ? AND TIMESTAMP <= ?
+          WHERE DEVICE_ID = ? AND HEART_RATE BETWEEN ? AND ? AND TIMESTAMP BETWEEN ? AND ?
           ORDER BY TIMESTAMP DESC LIMIT 1`,
         HEART_RATE_MIN,
         HEART_RATE_MAX,
+        now - HEART_RATE_MAX_AGE_MS,
         now,
       );
       if (hr && Number(hr.at) > heartRateAt) {
@@ -269,12 +291,16 @@ function readDatabase(db, now) {
         undefined;
       if (hasSleepSessions) {
         sleepMinutes = xiaomiNight(db, id, win);
+        if (sleepMinutes === null && win.open) {
+          // Not woken up yet (a session is written at the wake-up): last night stays.
+          sleepMinutes = xiaomiNight(db, id, win.previous);
+        }
       }
     }
     if (!hasSleepSessions && activity && !SLEEP_EXCLUDED_TYPES.has(device.typeName)) {
       const kinds = SLEEP_KINDS[activity.table];
       if (kinds && columns(activity.table).has('RAW_KIND')) {
-        sleepMinutes = sleepFromKinds(db, activity.table, id, win, kinds);
+        sleepMinutes = nightFromKinds(db, activity.table, id, win, kinds);
       }
     }
 
@@ -286,8 +312,10 @@ function readDatabase(db, now) {
         : '';
       const row = one(
         `SELECT TIMESTAMP AS at, LEVEL AS level FROM BATTERY_LEVEL
-          WHERE DEVICE_ID = ? AND LEVEL BETWEEN 0 AND 100 AND TIMESTAMP <= ? ${indexFilter}
+          WHERE DEVICE_ID = ? AND LEVEL BETWEEN 0 AND 100 AND TIMESTAMP BETWEEN ? AND ?
+            ${indexFilter}
           ORDER BY TIMESTAMP DESC LIMIT 1`,
+        Math.floor((now - BATTERY_MAX_AGE_MS) / 1000),
         nowSeconds,
       );
       if (row) {
@@ -346,7 +374,25 @@ function xiaomiNight(db, deviceId, win) {
   return Math.round(total);
 }
 
-/** Minutes whose activity kind is sleep in the night window; null without samples. */
+/**
+ * The sleep of "last night" from the activity kinds. Before noon, the night
+ * that ends today counts once it is over (samples after the sleep, awake);
+ * while the user is still asleep, or not asleep yet after midnight, the night
+ * before stays: the value never drops to 0 at midnight.
+ */
+function nightFromKinds(db, table, deviceId, win, kinds) {
+  const tonight = sleepFromKinds(db, table, deviceId, win, kinds);
+  if (!win.open || (tonight && tonight.minutes > 0 && !tonight.ongoing)) {
+    return tonight?.minutes ?? null;
+  }
+  const previous = sleepFromKinds(db, table, deviceId, win.previous, kinds);
+  if (previous) {
+    return previous.minutes;
+  }
+  return tonight && !tonight.ongoing ? tonight.minutes : null;
+}
+
+/** Minutes whose activity kind is sleep in a night window; null without samples. */
 function sleepFromKinds(db, table, deviceId, win, kinds) {
   const from = Math.floor(win.nightStart / 1000);
   const to = Math.floor(win.nightEnd / 1000);
@@ -382,6 +428,7 @@ function sleepFromKinds(db, table, deviceId, win, kinds) {
       ? Math.min(...gaps.filter((gap) => gap > 0), SAMPLE_MAX_SECONDS)
       : SAMPLE_DEFAULT_SECONDS;
   let seconds = 0;
+  let asleep = false;
   rows.forEach((row, index) => {
     const raw = Number(row.kind);
     const kind = raw < 0 ? null : read(raw);
@@ -390,11 +437,12 @@ function sleepFromKinds(db, table, deviceId, win, kinds) {
     } else if (kind === null && kinds.carry.size === 0) {
       current = null; // "not measured" ends a sleep run
     }
-    if (current !== null && kinds.sleep.has(current)) {
+    asleep = current !== null && kinds.sleep.has(current);
+    if (asleep) {
       const next = rows[index + 1];
       const span = next ? Number(next.at) - Number(row.at) : usual;
       seconds += Math.min(Math.max(span, 0), SAMPLE_MAX_SECONDS);
     }
   });
-  return Math.round(seconds / 60);
+  return { minutes: Math.round(seconds / 60), ongoing: asleep };
 }

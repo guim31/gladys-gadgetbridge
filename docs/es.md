@@ -80,7 +80,7 @@ de salud (auriculares, luces…) se descartan. Cada reloj tiene:
 | Función                             | Valor                                                    |
 | ----------------------------------- | -------------------------------------------------------- |
 | Pasos de hoy                        | desde medianoche, en la zona horaria de Gladys           |
-| Frecuencia cardíaca (ppm)           | la última medida válida                                  |
+| Frecuencia cardíaca (ppm)           | la última medida válida, de menos de 24 h                |
 | Frecuencia cardíaca en reposo (ppm) | calculada por el reloj, últimos tres días                |
 | Sueño de anoche                     | horas dormidas, de las 18:00 del día anterior a mediodía |
 | Batería                             | porcentaje                                               |

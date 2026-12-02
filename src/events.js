@@ -12,8 +12,11 @@
 //   Syncthing stopped, folder moved). Once per export file version.
 //
 // What was announced is kept in /data: a restart never fires twice. The very
-// first reading of a watch only records the situation: a goal reached hours
-// before the installation is not news.
+// first reading of a watch (or of the export) only records the situation: a
+// goal reached, or an export already late, before the installation is not
+// news. Each method returns the events and a `commit` that records them: the
+// app calls it once Gladys has accepted the events, so a refused one is tried
+// again at the next cycle.
 // -----------------------------------------------------------------------------
 
 import { deviceIds, platformId } from './device.js';
@@ -71,10 +74,12 @@ export function createEventDetector({ store, gladys }) {
           });
         }
       }
-      if (JSON.stringify(next) !== JSON.stringify(seen)) {
-        await store.set('goals', next);
-      }
-      return events;
+      const commit = async () => {
+        if (JSON.stringify(next) !== JSON.stringify(seen)) {
+          await store.set('goals', next);
+        }
+      };
+      return { events, commit };
     },
 
     /**
@@ -84,27 +89,35 @@ export function createEventDetector({ store, gladys }) {
      * @param {number} now
      */
     async stale(file, config, now) {
+      const none = { events: [], commit: async () => {} };
       if (!file) {
-        return [];
+        return none;
       }
       const age = now - file.mtimeMs;
-      if (age < config.staleHours * 60 * 60 * 1000) {
-        return [];
-      }
+      const late = age >= config.staleHours * 60 * 60 * 1000;
       const announced = await store.get('staleAnnounced');
-      if (announced === file.mtimeMs) {
-        return [];
+      if (announced === undefined) {
+        // First look at an export: record, announce nothing.
+        return {
+          events: [],
+          commit: () => store.set('staleAnnounced', late ? file.mtimeMs : null),
+        };
       }
-      await store.set('staleAnnounced', file.mtimeMs);
-      return [
-        {
-          key: TRIGGERS.EXPORT_STALE,
-          data: {
-            hours: Math.floor(age / (60 * 60 * 1000)),
-            last_export: formatDateTime(file.mtimeMs, config.language),
+      if (!late || announced === file.mtimeMs) {
+        return none;
+      }
+      return {
+        commit: () => store.set('staleAnnounced', file.mtimeMs),
+        events: [
+          {
+            key: TRIGGERS.EXPORT_STALE,
+            data: {
+              hours: Math.floor(age / (60 * 60 * 1000)),
+              last_export: formatDateTime(file.mtimeMs, config.language),
+            },
           },
-        },
-      ];
+        ],
+      };
     },
   };
 }

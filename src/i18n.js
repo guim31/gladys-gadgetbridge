@@ -84,6 +84,18 @@ export const STATUS = {
     de: 'Die Exportdatei ist eine SQLite-Datenbank, aber nicht die von Gadgetbridge.',
     es: 'El archivo de exportación es una base SQLite, pero no la de Gadgetbridge.',
   },
+  corrupt: {
+    en: 'The export file is damaged or still being synced: the integration reads it again when it changes.',
+    fr: 'Le fichier d’export est abîmé ou encore en cours de synchronisation : l’intégration le relit dès qu’il change.',
+    de: 'Die Exportdatei ist beschädigt oder wird noch synchronisiert: Die Integration liest sie erneut, sobald sie sich ändert.',
+    es: 'El archivo de exportación está dañado o aún se está sincronizando: la integración lo vuelve a leer en cuanto cambie.',
+  },
+  failed: {
+    en: 'Reading the export failed, check the integration logs.',
+    fr: 'La lecture de l’export a échoué, consultez les journaux de l’intégration.',
+    de: 'Das Lesen des Exports ist fehlgeschlagen, sieh dir die Protokolle der Integration an.',
+    es: 'La lectura de la exportación ha fallado, consulte los registros de la integración.',
+  },
   initFailed: {
     en: 'Initialization failed, check the integration logs.',
     fr: 'L’initialisation a échoué, consultez les journaux de l’intégration.',

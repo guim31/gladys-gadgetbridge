@@ -82,7 +82,7 @@ Gesundheitsdaten (Kopfhörer, Lampen…) werden ausgelassen. Jede Uhr hat:
 | Funktion                | Wert                                                 |
 | ----------------------- | ---------------------------------------------------- |
 | Schritte heute          | seit Mitternacht, in der Zeitzone von Gladys         |
-| Herzfrequenz (bpm)      | die letzte gültige Messung                           |
+| Herzfrequenz (bpm)      | die letzte gültige Messung, unter 24 h alt           |
 | Ruhepuls (bpm)          | von der Uhr berechnet, letzte drei Tage              |
 | Schlaf letzte Nacht     | geschlafene Stunden, von 18 Uhr am Vortag bis Mittag |
 | Akku                    | Prozent                                              |

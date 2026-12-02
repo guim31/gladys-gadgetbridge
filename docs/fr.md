@@ -82,7 +82,7 @@ données de santé (casques, lampes…) sont écartés. Chaque montre a :
 | Fonctionnalité                     | Valeur                                          |
 | ---------------------------------- | ----------------------------------------------- |
 | Pas du jour                        | depuis minuit, dans le fuseau horaire de Gladys |
-| Fréquence cardiaque (bpm)          | la dernière mesure valide                       |
+| Fréquence cardiaque (bpm)          | la dernière mesure valide, de moins de 24 h     |
 | Fréquence cardiaque au repos (bpm) | calculée par la montre, trois derniers jours    |
 | Sommeil de la nuit                 | heures dormies, de 18 h la veille à midi        |
 | Batterie                           | pourcentage                                     |

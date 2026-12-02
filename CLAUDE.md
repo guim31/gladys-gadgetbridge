@@ -246,10 +246,10 @@ code de ce dépôt. Compléter ce fichier quand un nouveau piège est découvert
   résumés) en **millisecondes**. `BATTERY_LEVEL.TIMESTAMP` en secondes, index 0 = batterie principale.
 - **Sommeil** : seulement là où il se lit sans l'analyse de l'appli. Huami (`MI_BAND_ACTIVITY_SAMPLE` sauf
   `TYPE_NAME = 'MIBAND'`, `HUAMI_EXTENDED_ACTIVITY_SAMPLE`) : `RAW_KIND & 0xf`, 9 léger, 11 profond, 0 et 10
-  prolongent le type précédent (cherché avant la fenêtre). Bangle.js et PineTime : codes `ActivityKind`
-  (2, 4, 0x01000000). Xiaomi : `XIAOMI_SLEEP_TIME_SAMPLE.TOTAL_DURATION` en minutes. Fenêtre : 18 h la veille
-  → midi (fuseau `TZ`).
-- Fréquence cardiaque valide : 25 à 250 (Gadgetbridge stocke 0, 255 ou -1 sans mesure).
+  prolongent le type précédent (cherché avant la fenêtre). Zepp OS (`HUAMI_EXTENDED_ACTIVITY_SAMPLE`) : codes **propres**, 120 sommeil (121-122 affinés), 123 éveil, 64 course : surtout pas le masque Huami (120 & 0xf = 8). Bangle.js et PineTime : codes `ActivityKind`
+  (2, 4, 0x01000000). Xiaomi : `XIAOMI_SLEEP_TIME_SAMPLE.TOTAL_DURATION` en minutes. Fenêtre : 18 h la veille → midi (fuseau `TZ`) ; avant midi, la nuit précédente reste tant que celle en cours n'est pas finie (sinon la valeur tombe à 0 à minuit).
+- Fréquence cardiaque valide : 25 à 250 (Gadgetbridge stocke 0, 255 ou -1 sans mesure), de moins de 24 h ; batterie de moins de 3 jours (sinon le heartbeat republierait une vieille valeur comme fraîche).
+- Événements de scène marqués « annoncés » seulement après acceptation par Gladys ; un export illisible n'est recopié que s'il change.
 
 ## Store
 

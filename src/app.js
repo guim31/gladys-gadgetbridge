@@ -63,6 +63,7 @@ export function registerHandlers(gladys, options = {}) {
   let watches = null; // last reading, kept while the export is unreadable
   let file = null; // the export last read: { path, name, size, mtimeMs }
   let signature = null;
+  let failedSignature = null; // the export that could not be read: not read again until it changes
   let readDay = null;
   let problem = null; // a key of STATUS, or null
   let statusKey; // last connection status sent, to send only changes
@@ -76,12 +77,12 @@ export function registerHandlers(gladys, options = {}) {
     if (key === statusKey) {
       return;
     }
-    statusKey = key;
     if (key === null) {
       await gladys.setConnectionStatus(true);
     } else {
       await gladys.setConnectionStatus(false, STATUS[key]);
     }
+    statusKey = key; // only once sent: a refused status is sent again next time
   }
 
   function isLate() {
@@ -136,15 +137,26 @@ export function registerHandlers(gladys, options = {}) {
     }
     const at = now();
     const sig = `${located.path}|${located.size}|${located.mtimeMs}`;
-    const changed = force || problem !== null || sig !== signature || dayKey(at) !== readDay;
+    if (!force && problem !== null && sig === failedSignature) {
+      return; // the same unreadable file: copying it again every minute would not help
+    }
+    const changed = force || sig !== signature || dayKey(at) !== readDay;
+    if (!changed && problem !== null) {
+      // The export read last is back (a folder unmounted for a while).
+      problem = null;
+      issues.ok('export', 'Gadgetbridge export read again');
+      await setStatus(null).catch(() => {});
+    }
     if (changed) {
       try {
         const copy = await source.copy(located.path);
         ({ watches } = readExport(copy, { now: at }));
       } catch (err) {
+        failedSignature = sig;
         await fail(err.kind ?? 'unreadable', err.message);
         return;
       }
+      failedSignature = null;
       if (file?.path !== located.path) {
         logger.info(`Reading the export ${located.name}: ${watches.length} watch(es)`);
       }
@@ -167,16 +179,30 @@ export function registerHandlers(gladys, options = {}) {
     } catch (err) {
       issues.fail('states', `Gladys refused the states: ${err.message}`);
     }
-    const found = [
-      ...(changed ? await events.steps(watches, config, at) : []),
-      ...(await events.stale(file, config, at)),
-    ];
-    for (const event of found) {
-      logger.debug(`Scene event ${event.key}`);
-      try {
-        await gladys.publishSceneEvent(event.key, event.data);
-      } catch (err) {
-        logger.warn(`Gladys refused the scene event ${event.key}: ${err.message}`);
+    // An event is recorded as announced only once Gladys accepted it: a
+    // refused one is tried again at the next cycle.
+    const batches = [];
+    try {
+      if (changed) {
+        batches.push(await events.steps(watches, config, at));
+      }
+      batches.push(await events.stale(file, config, at));
+    } catch (err) {
+      logger.warn(`Scene events: ${err.message}`);
+    }
+    for (const batch of batches) {
+      let accepted = true;
+      for (const event of batch.events) {
+        logger.debug(`Scene event ${event.key}`);
+        try {
+          await gladys.publishSceneEvent(event.key, event.data);
+        } catch (err) {
+          accepted = false;
+          logger.warn(`Gladys refused the scene event ${event.key}: ${err.message}`);
+        }
+      }
+      if (accepted) {
+        await batch.commit().catch((err) => logger.warn(`State under /data: ${err.message}`));
       }
     }
     refreshWidgetIfChanged();
@@ -205,6 +231,9 @@ export function registerHandlers(gladys, options = {}) {
         if (gladys.connected !== false) {
           await run();
         }
+      } catch (err) {
+        // Never an unhandled rejection: it would stop the container.
+        logger.warn(`Check of the export failed: ${err.message}`);
       } finally {
         schedule();
       }
@@ -215,7 +244,6 @@ export function registerHandlers(gladys, options = {}) {
   gladys.onScanRequest(async () => {
     logger.debug('onScanRequest');
     await run({ force: true });
-    await publishDevices({ force: true });
   });
 
   // --- A watch was added or changed: Gladys dropped the states sent before ---
@@ -230,7 +258,12 @@ export function registerHandlers(gladys, options = {}) {
   // --- Configuration action: check the export ----------------------------------
   gladys.onAction(ACTION_CHECK, async () => {
     logger.info('Action: check the export');
-    await run({ force: true });
+    try {
+      await run({ force: true });
+    } catch (err) {
+      logger.warn(`Check of the export failed: ${err.message}`);
+      throw new ActionFailure(STATUS.failed);
+    }
     if (problem) {
       throw new ActionFailure(STATUS[problem]);
     }

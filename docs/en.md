@@ -75,7 +75,7 @@ given in Gadgetbridge. Add the ones you want. Devices without health data
 | Feature                  | Value                                           |
 | ------------------------ | ----------------------------------------------- |
 | Steps today              | since midnight, in the time zone of Gladys      |
-| Heart rate (bpm)         | the last valid measure                          |
+| Heart rate (bpm)         | the last valid measure, under 24 h old          |
 | Resting heart rate (bpm) | as computed by the watch, last three days       |
 | Sleep last night         | hours asleep, from 18:00 the day before to noon |
 | Battery                  | percent                                         |

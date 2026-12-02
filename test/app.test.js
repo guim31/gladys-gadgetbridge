@@ -6,13 +6,14 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { validateWidgetContent } from '@gladysassistant/integration-sdk';
 import { CHECK_MS } from '../src/app.js';
 import { STATUS } from '../src/i18n.js';
 import { buildWatchContent, WIDGET_KEY } from '../src/widgets.js';
-import { at, NOW, WATCHES } from './helpers/gadgetbridge-db.js';
+import { at, NOW } from './helpers/gadgetbridge-db.js';
 import { addDevices, createWorld, EXPORT_NAME, settle, writeExport } from './helpers/world.js';
 
 const BIP = 'ext:test-integration:watch:f00000000001';
@@ -94,6 +95,11 @@ test('the export file is never modified', async (t) => {
   await world.gladys.fake.action('check_export');
   await world.gladys.fake.widgetGet(WIDGET_KEY, { language: 'fr', settings: {} });
   assert.deepEqual(readFileSync(path), before);
+  assert.deepEqual(
+    readdirSync(join(world.dataDir, 'gadgetbridge')),
+    [EXPORT_NAME],
+    'no -wal, -shm',
+  );
 });
 
 test('check the export: green with what was read, red with the reason', async (t) => {
@@ -210,7 +216,6 @@ test('a step goal fires once a day per watch, never at the first reading', async
     steps: 1200,
     goal: 1000,
   });
-  void WATCHES;
 });
 
 test('a normal reading writes nothing at the info level, a lasting failure one line', async (t) => {
@@ -289,4 +294,112 @@ test('the widget content is rendered as sent in every situation', async (t) => {
       assert.deepEqual(validateWidgetContent(content), [], JSON.stringify(content));
     }
   }
+});
+
+test('a restart never announces the same step goal again', async (t) => {
+  const clock = { value: NOW };
+  const first = await createWorld({ clock, config: { step_goal: 3500 } });
+  writeExport(first.dataDir, {
+    mtime: NOW + 60000,
+    edit(db) {
+      db.exec('UPDATE MI_BAND_ACTIVITY_SAMPLE SET STEPS = 24 WHERE STEPS = 20');
+    },
+  });
+  clock.value = NOW + 120000;
+  await first.app.run();
+  await first.app.stop();
+  assert.equal(first.gladys.fake.sceneEvents.length, 1);
+  const second = await createWorld({
+    clock,
+    withExport: false,
+    dataDir: first.dataDir,
+    config: { step_goal: 3500 },
+  });
+  t.after(() => second.app.stop());
+  assert.equal(second.gladys.fake.sceneEvents.length, 0);
+});
+
+test('an event refused by Gladys is published again at the next cycle', async (t) => {
+  const clock = { value: NOW };
+  const world = await createWorld({ clock });
+  t.after(() => world.app.stop());
+  const publish = world.gladys.publishSceneEvent.bind(world.gladys);
+  let refuse = true;
+  world.gladys.publishSceneEvent = async (...args) => {
+    if (refuse) {
+      throw new Error('HTTP 429');
+    }
+    return publish(...args);
+  };
+  clock.value = NOW + 30 * 3600000; // the export is now late
+  await world.app.run();
+  assert.equal(world.gladys.fake.sceneEvents.length, 0);
+  refuse = false;
+  await world.app.run();
+  await world.app.run();
+  assert.deepEqual(
+    world.gladys.fake.sceneEvents.map((event) => event.key),
+    ['export_stale'],
+  );
+});
+
+test('an export already late at installation is not announced, a later one is', async (t) => {
+  const clock = { value: NOW };
+  const dataDir = mkdtempSync(join(tmpdir(), 'gb-late-'));
+  writeExport(dataDir, { mtime: NOW - 40 * 3600000 });
+  const world = await createWorld({ clock, dataDir, withExport: false });
+  t.after(() => world.app.stop());
+  await world.app.run();
+  assert.equal(world.gladys.fake.sceneEvents.length, 0);
+  writeExport(dataDir, { mtime: NOW });
+  clock.value = NOW + 25 * 3600000;
+  await world.app.run();
+  assert.deepEqual(
+    world.gladys.fake.sceneEvents.map((event) => event.key),
+    ['export_stale'],
+  );
+});
+
+test('a damaged export is reported once and not copied again until it changes', async (t) => {
+  const world = await createWorld({ withExport: false });
+  t.after(() => world.app.stop());
+  const path = join(world.dataDir, 'gadgetbridge', EXPORT_NAME);
+  writeFileSync(path, Buffer.concat([Buffer.from('SQLite format 3\0'), Buffer.alloc(4000, 7)]));
+  let copies = 0;
+  const copy = world.app.source.copy;
+  world.app.source.copy = (file) => {
+    copies += 1;
+    return copy(file);
+  };
+  await world.app.run();
+  await world.app.run();
+  await world.app.run();
+  assert.equal(copies, 1);
+  assert.ok(
+    ['corrupt', 'notSqlite'].some(
+      (key) => world.gladys.fake.connectionStatus.message?.en === STATUS[key].en,
+    ),
+  );
+  writeExport(world.dataDir, { mtime: NOW });
+  await world.app.run();
+  assert.deepEqual(world.gladys.fake.connectionStatus, { connected: true });
+});
+
+test('a failing write under /data never stops the timer', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const clock = { value: NOW };
+  const world = await createWorld({ clock, timers: true });
+  t.after(() => world.app.stop());
+  world.app.store.set = async () => {
+    throw new Error('EROFS');
+  };
+  writeExport(world.dataDir, { mtime: NOW + 60000 });
+  for (let i = 0; i < 2; i += 1) {
+    clock.value += CHECK_MS;
+    t.mock.timers.tick(CHECK_MS);
+    await settle();
+    await world.app.idle();
+  }
+  const ack = await world.gladys.fake.action('check_export');
+  assert.equal(ack.success, true);
 });
