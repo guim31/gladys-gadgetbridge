@@ -10,6 +10,8 @@ the notes of the version's GitHub Release.
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-02
+
 ### Added
 
 - Reads the database auto export of Gadgetbridge, synced into the folder of
@@ -23,3 +25,6 @@ the notes of the version's GitHub Release.
 - Scene triggers "Step goal reached" and "Export late".
 - Configuration action "Check the export".
 - Documentation in English, French, German and Spanish.
+
+[Unreleased]: https://github.com/guim31/gladys-gadgetbridge/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/guim31/gladys-gadgetbridge/releases/tag/v1.0.0
