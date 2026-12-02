@@ -132,7 +132,8 @@ export function registerHandlers(gladys, options = {}) {
     try {
       located = await source.locate(config.file);
     } catch (err) {
-      await fail(err.kind ?? 'unreadable', err.message);
+      failedSignature = null; // a file that comes back is read again
+      await fail(err.kind ?? 'failed', err.message);
       return;
     }
     const at = now();
@@ -153,7 +154,7 @@ export function registerHandlers(gladys, options = {}) {
         ({ watches } = readExport(copy, { now: at }));
       } catch (err) {
         failedSignature = sig;
-        await fail(err.kind ?? 'unreadable', err.message);
+        await fail(err.kind ?? 'failed', err.message);
         return;
       }
       failedSignature = null;
@@ -167,7 +168,7 @@ export function registerHandlers(gladys, options = {}) {
       issues.ok('export', 'Gadgetbridge export read again');
       await setStatus(null).catch(() => {});
       try {
-        await publishDevices();
+        await publishDevices({ force }); // forced: a Discover scan shows them again
       } catch (err) {
         logger.warn(`Gladys refused the devices: ${err.message}`);
       }
@@ -183,7 +184,7 @@ export function registerHandlers(gladys, options = {}) {
     // refused one is tried again at the next cycle.
     const batches = [];
     try {
-      if (changed) {
+      if (watches) {
         batches.push(await events.steps(watches, config, at));
       }
       batches.push(await events.stale(file, config, at));
@@ -191,19 +192,17 @@ export function registerHandlers(gladys, options = {}) {
       logger.warn(`Scene events: ${err.message}`);
     }
     for (const batch of batches) {
-      let accepted = true;
+      const accepted = [];
       for (const event of batch.events) {
         logger.debug(`Scene event ${event.key}`);
         try {
           await gladys.publishSceneEvent(event.key, event.data);
+          accepted.push(event);
         } catch (err) {
-          accepted = false;
           logger.warn(`Gladys refused the scene event ${event.key}: ${err.message}`);
         }
       }
-      if (accepted) {
-        await batch.commit().catch((err) => logger.warn(`State under /data: ${err.message}`));
-      }
+      await batch.commit(accepted).catch((err) => logger.warn(`State under /data: ${err.message}`));
     }
     refreshWidgetIfChanged();
   }

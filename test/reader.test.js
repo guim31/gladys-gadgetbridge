@@ -276,3 +276,23 @@ test('a heart rate or battery level days old is left out', () => {
   assert.equal(later.battery, null);
   assert.equal(later.restingHeartRate, null);
 });
+
+test('an awakening in the night does not make the sleep figure flap', () => {
+  const now = Date.parse('2026-11-19T02:30:00+01:00');
+  const reading = read(
+    {
+      edit(db) {
+        const sample = db.prepare(
+          'INSERT INTO MI_BAND_ACTIVITY_SAMPLE VALUES (?, 1, 1, 10, 0, ?, 60)',
+        );
+        for (let t = at(18, '09:30'); t < now / 1000; t += 60) {
+          const asleep = t >= at(18, '23:00') && t < Date.parse('2026-11-19T02:00:00+01:00') / 1000;
+          sample.run(t, asleep ? 9 : 1);
+        }
+      },
+    },
+    now,
+  );
+  // Three hours asleep, then awake at 02:00: last night (7 h) stays until the morning.
+  assert.equal(byName(reading)['Amazfit Bip'].sleepMinutes, 420);
+});

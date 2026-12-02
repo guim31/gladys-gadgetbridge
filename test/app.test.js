@@ -403,3 +403,20 @@ test('a failing write under /data never stops the timer', async (t) => {
   const ack = await world.gladys.fake.action('check_export');
   assert.equal(ack.success, true);
 });
+
+test('a Discover scan publishes the watches again, even unchanged', async (t) => {
+  const world = await createWorld();
+  t.after(() => world.app.stop());
+  const published = [];
+  const publish = world.gladys.publishDiscoveredDevices.bind(world.gladys);
+  world.gladys.publishDiscoveredDevices = async (devices) => {
+    published.push(devices.length);
+    return publish(devices);
+  };
+  await world.app.run(); // the minute check: nothing new, nothing published
+  assert.deepEqual(published, []);
+  await world.gladys.fake.scanRequest();
+  await settle();
+  await world.app.idle();
+  assert.deepEqual(published, [4]);
+});

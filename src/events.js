@@ -42,7 +42,9 @@ export function dayKey(instant) {
 export function createEventDetector({ store, gladys }) {
   return {
     /**
-     * The step events of a new reading, already recorded as announced.
+     * The step events of a reading, with a `commit(accepted)` that records the
+     * first look at each watch and the events Gladys accepted (only those: a
+     * refused one comes back at the next cycle, the other ones never twice).
      * @param {import('./reader.js').WatchReading[]} watches
      * @param {{ stepGoal: number, language: string }} config
      * @param {number} now
@@ -61,9 +63,11 @@ export function createEventDetector({ store, gladys }) {
         if (watch.steps === null || watch.steps < config.stepGoal || seen[key] === today) {
           continue;
         }
-        next[key] = today;
-        if (!first) {
+        if (first) {
+          next[key] = today;
+        } else {
           events.push({
+            mark: key,
             key: TRIGGERS.STEP_GOAL_REACHED,
             data: {
               device: deviceIds(gladys, watch.identifier).device,
@@ -74,7 +78,10 @@ export function createEventDetector({ store, gladys }) {
           });
         }
       }
-      const commit = async () => {
+      const commit = async (accepted = events) => {
+        for (const event of accepted) {
+          next[event.mark] = today;
+        }
         if (JSON.stringify(next) !== JSON.stringify(seen)) {
           await store.set('goals', next);
         }
@@ -107,7 +114,11 @@ export function createEventDetector({ store, gladys }) {
         return none;
       }
       return {
-        commit: () => store.set('staleAnnounced', file.mtimeMs),
+        commit: async (accepted) => {
+          if (accepted.length > 0) {
+            await store.set('staleAnnounced', file.mtimeMs);
+          }
+        },
         events: [
           {
             key: TRIGGERS.EXPORT_STALE,

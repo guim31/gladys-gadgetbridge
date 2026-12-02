@@ -90,7 +90,10 @@ export function windows(now) {
     return { nightStart: start.getTime(), nightEnd: Math.min(end.getTime(), now) };
   };
   const tonight = night(0);
+  const earlyMorning = new Date(now);
+  earlyMorning.setHours(4, 0, 0, 0);
   return {
+    earlyMorning: earlyMorning.getTime(),
     dayStart: dayStart.getTime(),
     ...tonight,
     // Before noon, the night that ends today may still be going on.
@@ -133,8 +136,8 @@ export function readExport(path, { now }) {
   try {
     return readDatabase(db, now);
   } catch (err) {
-    if (err instanceof ReadError) {
-      throw err;
+    if (err instanceof ReadError || err?.code !== 'ERR_SQLITE_ERROR') {
+      throw err; // a bug of the reader is not a damaged file
     }
     // A copy taken while the sync tool was still writing, or a damaged file.
     throw new ReadError('corrupt', `the database cannot be read (${err.code ?? err.message})`);
@@ -382,7 +385,11 @@ function xiaomiNight(db, deviceId, win) {
  */
 function nightFromKinds(db, table, deviceId, win, kinds) {
   const tonight = sleepFromKinds(db, table, deviceId, win, kinds);
-  if (!win.open || (tonight && tonight.minutes > 0 && !tonight.ongoing)) {
+  // A night with an awakening at 02:00 is not over: it counts once its last
+  // sleep ends after 04:00, so the value does not flap during the night.
+  const over =
+    tonight && tonight.minutes > 0 && !tonight.ongoing && tonight.lastSleepEnd >= win.earlyMorning;
+  if (!win.open || over) {
     return tonight?.minutes ?? null;
   }
   const previous = sleepFromKinds(db, table, deviceId, win.previous, kinds);
@@ -429,6 +436,7 @@ function sleepFromKinds(db, table, deviceId, win, kinds) {
       : SAMPLE_DEFAULT_SECONDS;
   let seconds = 0;
   let asleep = false;
+  let lastSleepEnd = 0;
   rows.forEach((row, index) => {
     const raw = Number(row.kind);
     const kind = raw < 0 ? null : read(raw);
@@ -442,7 +450,8 @@ function sleepFromKinds(db, table, deviceId, win, kinds) {
       const next = rows[index + 1];
       const span = next ? Number(next.at) - Number(row.at) : usual;
       seconds += Math.min(Math.max(span, 0), SAMPLE_MAX_SECONDS);
+      lastSleepEnd = Number(row.at) + Math.min(Math.max(span, 0), SAMPLE_MAX_SECONDS);
     }
   });
-  return { minutes: Math.round(seconds / 60), ongoing: asleep };
+  return { minutes: Math.round(seconds / 60), ongoing: asleep, lastSleepEnd: lastSleepEnd * 1000 };
 }
