@@ -1,177 +1,367 @@
 {
   "manifest_version": 1,
   "type": "device",
-  "name": "Demo Devices Template",
+  "name": "Gadgetbridge",
   "description": {
-    "en": "Starter template showing sensors, a switch, a dimmable light and a smart plug.",
-    "fr": "Template de démarrage : capteurs, interrupteur, lampe variable et prise connectée."
+    "en": "Steps, heart rate, sleep and battery of your watch, from the Gadgetbridge export. No cloud.",
+    "fr": "Pas, cœur, sommeil et batterie de votre montre, depuis l’export de Gadgetbridge. Sans cloud.",
+    "de": "Schritte, Puls, Schlaf und Akku deiner Uhr aus dem Gadgetbridge-Export. Ohne Cloud.",
+    "es": "Pasos, pulso, sueño y batería de su reloj, desde la exportación de Gadgetbridge. Sin nube."
   },
   "version": "1.0.0",
-  "docker_image": "ghcr.io/gladysassistant/integration-template-js:1.0.0",
+  "docker_image": "ghcr.io/guim31/gladys-gadgetbridge:1.0.0",
   "gladys_version": ">=5.1.0",
-  "cover_image": "https://raw.githubusercontent.com/GladysAssistant/integration-template-js/master/cover.png",
-  "categories": ["lighting", "security", "environment"],
-  "transports": ["local", "cloud"],
+  "cover_image": "https://raw.githubusercontent.com/guim31/gladys-gadgetbridge/main/cover.png",
+  "categories": ["services"],
+  "transports": ["local"],
   "config_schema": [
     {
       "key": "intro",
       "type": "section",
-      "label": { "en": "Getting started", "fr": "Pour commencer" },
+      "label": {
+        "en": "Before you start",
+        "fr": "Avant de commencer",
+        "de": "Bevor du loslegst",
+        "es": "Antes de empezar"
+      },
       "description": {
-        "en": "The demo weather station reads real data from the free Open-Meteo API: pick the coordinates to observe. No account, no API key.",
-        "fr": "La station météo de démonstration lit de vraies données via l'API gratuite Open-Meteo : choisissez les coordonnées à observer. Pas de compte, pas de clé d'API."
+        "en": "In Gadgetbridge (Settings → Automations), turn on the database export, every hour, to a folder synced with the machine of Gladys (Syncthing, Nextcloud…). Gladys gives this integration one folder of its machine: put the export in its “gadgetbridge” sub-folder, /var/lib/gladysassistant/external-integrations/ext-guim31-gladys-gadgetbridge/gadgetbridge. The file is only read, never modified. The documentation gives every step.",
+        "fr": "Dans Gadgetbridge (Paramètres → Automatisations), activez l’export de la base, toutes les heures, vers un dossier synchronisé avec la machine de Gladys (Syncthing, Nextcloud…). Gladys donne à cette intégration un dossier de sa machine : placez l’export dans son sous-dossier « gadgetbridge », /var/lib/gladysassistant/external-integrations/ext-guim31-gladys-gadgetbridge/gadgetbridge. Le fichier est seulement lu, jamais modifié. La documentation détaille chaque étape.",
+        "de": "Aktiviere in Gadgetbridge (Einstellungen → Automatisierungen) den Datenbank-Export, stündlich, in einen Ordner, der mit dem Gladys-Rechner synchronisiert wird (Syncthing, Nextcloud…). Gladys gibt dieser Integration einen Ordner seines Rechners: Lege den Export in dessen Unterordner „gadgetbridge“, /var/lib/gladysassistant/external-integrations/ext-guim31-gladys-gadgetbridge/gadgetbridge. Die Datei wird nur gelesen, nie verändert. Die Dokumentation beschreibt jeden Schritt.",
+        "es": "En Gadgetbridge (Ajustes → Automatizaciones), active la exportación de la base, cada hora, a una carpeta sincronizada con la máquina de Gladys (Syncthing, Nextcloud…). Gladys da a esta integración una carpeta de su máquina: coloque la exportación en su subcarpeta «gadgetbridge», /var/lib/gladysassistant/external-integrations/ext-guim31-gladys-gadgetbridge/gadgetbridge. El archivo solo se lee, nunca se modifica. La documentación detalla cada paso."
       },
       "links": [
         {
-          "url": "https://open-meteo.com/en/docs",
-          "label": { "en": "Open-Meteo documentation", "fr": "Documentation Open-Meteo" }
+          "url": "https://gadgetbridge.org/internals/automations/auto-export/",
+          "label": {
+            "en": "Gadgetbridge: auto export",
+            "fr": "Gadgetbridge : export automatique",
+            "de": "Gadgetbridge: automatischer Export",
+            "es": "Gadgetbridge: exportación automática"
+          }
         }
       ]
     },
     {
-      "key": "latitude",
-      "type": "number",
-      "label": { "en": "Latitude", "fr": "Latitude" },
-      "description": {
-        "en": "Latitude used for the demo weather sensor.",
-        "fr": "Latitude utilisée par le capteur météo de démonstration."
+      "key": "file",
+      "type": "string",
+      "label": {
+        "en": "Export file",
+        "fr": "Fichier d’export",
+        "de": "Exportdatei",
+        "es": "Archivo de exportación"
       },
-      "placeholder": { "en": "e.g. 48.8566", "fr": "ex. 48.8566" },
-      "required": true,
-      "default": 48.8566,
-      "min": -90,
-      "max": 90
-    },
-    {
-      "key": "longitude",
-      "type": "number",
-      "label": { "en": "Longitude", "fr": "Longitude" },
       "description": {
-        "en": "Longitude used for the demo weather sensor.",
-        "fr": "Longitude utilisée par le capteur météo de démonstration."
+        "en": "Name of the file in the gadgetbridge folder. Empty: the newest SQLite file of the folder.",
+        "fr": "Nom du fichier dans le dossier gadgetbridge. Vide : le fichier SQLite le plus récent du dossier.",
+        "de": "Name der Datei im Ordner gadgetbridge. Leer: die neueste SQLite-Datei des Ordners.",
+        "es": "Nombre del archivo en la carpeta gadgetbridge. Vacío: el archivo SQLite más reciente de la carpeta."
       },
-      "placeholder": { "en": "e.g. 2.3522", "fr": "ex. 2.3522" },
-      "required": true,
-      "default": 2.3522,
-      "min": -180,
-      "max": 180
-    },
-    {
-      "key": "unit",
-      "type": "select",
-      "label": { "en": "Temperature unit", "fr": "Unité de température" },
+      "placeholder": {
+        "en": "e.g. Gadgetbridge",
+        "fr": "ex. Gadgetbridge",
+        "de": "z. B. Gadgetbridge",
+        "es": "p. ej. Gadgetbridge"
+      },
       "required": false,
-      "default": "celsius",
+      "default": ""
+    },
+    {
+      "key": "step_goal",
+      "type": "number",
+      "label": {
+        "en": "Daily step goal",
+        "fr": "Objectif de pas quotidien",
+        "de": "Tägliches Schrittziel",
+        "es": "Objetivo diario de pasos"
+      },
+      "description": {
+        "en": "Used by the “Step goal reached” scene trigger and by the widget.",
+        "fr": "Utilisé par le déclencheur de scène « Objectif de pas atteint » et par le widget.",
+        "de": "Wird vom Szenen-Auslöser „Schrittziel erreicht“ und vom Widget verwendet.",
+        "es": "Lo usan el desencadenante de escena «Objetivo de pasos alcanzado» y el widget."
+      },
+      "required": false,
+      "default": 10000,
+      "min": 1000,
+      "max": 100000
+    },
+    {
+      "key": "stale_hours",
+      "type": "select",
+      "label": {
+        "en": "Export late after",
+        "fr": "Export en retard après",
+        "de": "Export verspätet nach",
+        "es": "Exportación con retraso tras"
+      },
+      "description": {
+        "en": "Without a new export for this long, the widget warns and the “Export late” scene trigger fires.",
+        "fr": "Sans nouvel export depuis ce délai, le widget prévient et le déclencheur « Export en retard » se lance.",
+        "de": "Ohne neuen Export seit dieser Zeit warnt das Widget und der Auslöser „Export verspätet“ startet.",
+        "es": "Sin nueva exportación durante este tiempo, el widget avisa y se activa el desencadenante «Exportación con retraso»."
+      },
+      "required": false,
+      "default": "24",
       "options": [
-        { "value": "celsius", "label": { "en": "Celsius", "fr": "Celsius" } },
-        { "value": "fahrenheit", "label": { "en": "Fahrenheit", "fr": "Fahrenheit" } }
+        {
+          "value": "6",
+          "label": {
+            "en": "6 hours",
+            "fr": "6 heures",
+            "de": "6 Stunden",
+            "es": "6 horas"
+          }
+        },
+        {
+          "value": "12",
+          "label": {
+            "en": "12 hours",
+            "fr": "12 heures",
+            "de": "12 Stunden",
+            "es": "12 horas"
+          }
+        },
+        {
+          "value": "24",
+          "label": {
+            "en": "24 hours",
+            "fr": "24 heures",
+            "de": "24 Stunden",
+            "es": "24 horas"
+          }
+        },
+        {
+          "value": "48",
+          "label": {
+            "en": "48 hours",
+            "fr": "48 heures",
+            "de": "48 Stunden",
+            "es": "48 horas"
+          }
+        }
       ]
     },
     {
-      "key": "poll_frequency",
-      "type": "number",
-      "label": { "en": "Refresh interval (s)", "fr": "Intervalle de rafraîchissement (s)" },
+      "key": "language",
+      "type": "select",
+      "label": {
+        "en": "Language of the feature names",
+        "fr": "Langue des noms de fonctionnalités",
+        "de": "Sprache der Funktionsnamen",
+        "es": "Idioma de los nombres de funciones"
+      },
       "description": {
-        "en": "How often sensors are polled, in seconds (one minute minimum).",
-        "fr": "Fréquence d'interrogation des capteurs, en secondes (une minute minimum)."
+        "en": "Names given to the features when a watch is added to Gladys, and language of the dates.",
+        "fr": "Noms donnés aux fonctionnalités quand une montre est ajoutée à Gladys, et langue des dates.",
+        "de": "Namen der Funktionen, wenn eine Uhr zu Gladys hinzugefügt wird, und Sprache der Daten.",
+        "es": "Nombres de las funciones cuando se añade un reloj a Gladys, e idioma de las fechas."
       },
       "required": false,
-      "default": 300,
-      "min": 60,
-      "max": 3600
+      "default": "fr",
+      "options": [
+        {
+          "value": "en",
+          "label": {
+            "en": "English",
+            "fr": "Anglais",
+            "de": "Englisch",
+            "es": "Inglés"
+          }
+        },
+        {
+          "value": "fr",
+          "label": {
+            "en": "French",
+            "fr": "Français",
+            "de": "Französisch",
+            "es": "Francés"
+          }
+        },
+        {
+          "value": "de",
+          "label": {
+            "en": "German",
+            "fr": "Allemand",
+            "de": "Deutsch",
+            "es": "Alemán"
+          }
+        },
+        {
+          "value": "es",
+          "label": {
+            "en": "Spanish",
+            "fr": "Espagnol",
+            "de": "Spanisch",
+            "es": "Español"
+          }
+        }
+      ]
     }
   ],
   "actions": [
     {
-      "key": "test_weather",
-      "label": { "en": "Test the weather provider", "fr": "Tester le fournisseur météo" },
-      "timeout_seconds": 30
-    },
-    {
-      "key": "identify",
-      "label": { "en": "Identify a device", "fr": "Identifier un appareil" },
-      "fields": [
-        {
-          "key": "device",
-          "type": "select",
-          "source": "devices",
-          "label": { "en": "Device", "fr": "Appareil" },
-          "required": true
-        }
-      ]
+      "key": "check_export",
+      "label": {
+        "en": "Check the export",
+        "fr": "Vérifier l’export",
+        "de": "Export prüfen",
+        "es": "Comprobar la exportación"
+      },
+      "description": {
+        "en": "Reads the export at once, and says which file, how many watches and how fresh the data is.",
+        "fr": "Lit l’export tout de suite, et dit quel fichier, combien de montres et la fraîcheur des données.",
+        "de": "Liest den Export sofort und sagt, welche Datei, wie viele Uhren und wie aktuell die Daten sind.",
+        "es": "Lee la exportación al instante e indica qué archivo, cuántos relojes y lo recientes que son los datos."
+      },
+      "timeout_seconds": 60
     }
   ],
   "scene_triggers": [
     {
-      "key": "motion_detected",
-      "label": { "en": "Motion detected", "fr": "Mouvement détecté" },
+      "key": "step_goal_reached",
+      "label": {
+        "en": "Gadgetbridge: step goal reached",
+        "fr": "Gadgetbridge : objectif de pas atteint",
+        "de": "Gadgetbridge: Schrittziel erreicht",
+        "es": "Gadgetbridge: objetivo de pasos alcanzado"
+      },
       "description": {
-        "en": "A demo motion sensor saw a person or an animal move.",
-        "fr": "Un détecteur de démonstration a vu bouger une personne ou un animal."
+        "en": "Today’s steps of a watch reached the goal of the configuration. Once a day, known at the next export.",
+        "fr": "Les pas du jour d’une montre ont atteint l’objectif de la configuration. Une fois par jour, au prochain export.",
+        "de": "Die Schritte des Tages einer Uhr haben das Ziel der Konfiguration erreicht. Einmal am Tag, beim nächsten Export.",
+        "es": "Los pasos del día de un reloj han alcanzado el objetivo de la configuración. Una vez al día, en la próxima exportación."
       },
       "fields": [
         {
           "key": "device",
           "type": "select",
           "source": "devices",
-          "label": { "en": "Sensor", "fr": "Détecteur" }
-        },
-        {
-          "key": "target",
-          "type": "multi_select",
-          "label": { "en": "What moved", "fr": "Ce qui a bougé" },
-          "options": [
-            { "value": "person", "label": { "en": "Person", "fr": "Personne" } },
-            { "value": "animal", "label": { "en": "Animal", "fr": "Animal" } }
-          ]
+          "label": {
+            "en": "Watch",
+            "fr": "Montre",
+            "de": "Uhr",
+            "es": "Reloj"
+          }
         }
       ],
       "variables": [
         {
-          "key": "target",
+          "key": "watch",
           "type": "string",
-          "label": { "en": "What moved", "fr": "Ce qui a bougé" }
+          "label": {
+            "en": "Watch",
+            "fr": "Montre",
+            "de": "Uhr",
+            "es": "Reloj"
+          }
+        },
+        {
+          "key": "steps",
+          "type": "number",
+          "label": {
+            "en": "Steps today",
+            "fr": "Pas du jour",
+            "de": "Schritte heute",
+            "es": "Pasos de hoy"
+          }
+        },
+        {
+          "key": "goal",
+          "type": "number",
+          "label": {
+            "en": "Step goal",
+            "fr": "Objectif de pas",
+            "de": "Schrittziel",
+            "es": "Objetivo de pasos"
+          }
         }
       ]
-    }
-  ],
-  "scene_actions": [
+    },
     {
-      "key": "identify_device",
-      "label": { "en": "Identify a device", "fr": "Identifier un appareil" },
-      "description": {
-        "en": "Make a device signal itself (the demo light blinks).",
-        "fr": "Fait se signaler un appareil (la lampe de démonstration clignote)."
+      "key": "export_stale",
+      "label": {
+        "en": "Gadgetbridge: export late",
+        "fr": "Gadgetbridge : export en retard",
+        "de": "Gadgetbridge: Export verspätet",
+        "es": "Gadgetbridge: exportación con retraso"
       },
-      "timeout_seconds": 15,
-      "fields": [
+      "description": {
+        "en": "No new export for the delay of the configuration: the phone may no longer sync. Once per export.",
+        "fr": "Aucun nouvel export depuis le délai de la configuration : le téléphone ne synchronise peut-être plus. Une fois par export.",
+        "de": "Kein neuer Export seit der Frist der Konfiguration: Das Handy synchronisiert vielleicht nicht mehr. Einmal pro Export.",
+        "es": "Ninguna exportación nueva desde el plazo de la configuración: puede que el teléfono ya no sincronice. Una vez por exportación."
+      },
+      "variables": [
         {
-          "key": "device",
-          "type": "select",
-          "source": "devices",
-          "label": { "en": "Device", "fr": "Appareil" },
-          "required": true
-        }
-      ],
-      "outputs": [
+          "key": "hours",
+          "type": "number",
+          "label": {
+            "en": "Hours since the export",
+            "fr": "Heures depuis l’export",
+            "de": "Stunden seit dem Export",
+            "es": "Horas desde la exportación"
+          }
+        },
         {
-          "key": "signalled",
-          "type": "boolean",
-          "label": { "en": "Device signalled", "fr": "Appareil signalé" }
+          "key": "last_export",
+          "type": "string",
+          "label": {
+            "en": "Date of the last export",
+            "fr": "Date du dernier export",
+            "de": "Datum des letzten Exports",
+            "es": "Fecha de la última exportación"
+          }
         }
       ]
     }
   ],
   "widgets": [
     {
-      "key": "demo_status",
-      "label": { "en": "Demo status", "fr": "État de la démo" },
-      "description": {
-        "en": "Live temperature and plug power, plug connection and observed location.",
-        "fr": "Température et puissance en direct, connexion de la prise, position observée."
+      "key": "watch_summary",
+      "label": {
+        "en": "Watch summary",
+        "fr": "Résumé de la montre",
+        "de": "Uhr-Übersicht",
+        "es": "Resumen del reloj"
       },
-      "icon": "activity",
-      "action_timeout_seconds": 15
+      "description": {
+        "en": "Steps and goal, last night’s sleep, heart rate, battery and freshness of the export.",
+        "fr": "Pas et objectif, sommeil de la nuit, cœur, batterie et fraîcheur de l’export.",
+        "de": "Schritte und Ziel, Schlaf der Nacht, Puls, Akku und Aktualität des Exports.",
+        "es": "Pasos y objetivo, sueño de anoche, pulso, batería y actualidad de la exportación."
+      },
+      "icon": "watch",
+      "settings": [
+        {
+          "key": "device",
+          "type": "select",
+          "source": "devices",
+          "label": {
+            "en": "Watch",
+            "fr": "Montre",
+            "de": "Uhr",
+            "es": "Reloj"
+          },
+          "description": {
+            "en": "Empty: the first watch of the export.",
+            "fr": "Vide : la première montre de l’export.",
+            "de": "Leer: die erste Uhr des Exports.",
+            "es": "Vacío: el primer reloj de la exportación."
+          }
+        },
+        {
+          "key": "hide_details",
+          "type": "boolean",
+          "label": {
+            "en": "Hide the detail lines",
+            "fr": "Masquer les lignes de détail",
+            "de": "Detailzeilen ausblenden",
+            "es": "Ocultar las líneas de detalle"
+          },
+          "default": false
+        }
+      ]
     }
   ]
 }

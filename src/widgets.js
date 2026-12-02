@@ -1,169 +1,184 @@
 // -----------------------------------------------------------------------------
-// Dashboard widgets (SDK v0.14+, Gladys 5.1+).
+// Dashboard widget (manifest `widgets`, Gladys 5.1+): `watch_summary`.
 //
-// A widget puts the integration's own data on the Gladys dashboard without a
-// dedicated core widget. The manifest `widgets` field declares its identity
-// (key, label, icon, optional per-instance `settings`); at runtime the
-// integration returns a DECLARATIVE content — `text`, `value`, `gauge`,
-// `status`, `chart`, `card-list`, `image`, `button` — that the core renders
-// with its own theme, dark mode and translations. No HTML, no CSS.
+// The use case: a glance on the wall tablet — today's steps against the goal,
+// last night's sleep, the heart rate, and whether the data is fresh (a phone
+// that stopped exporting explains figures that do not move).
 //
-// Each entry of WIDGETS is keyed by the widget `key` and exposes:
-//   - get(gladys, { settings, language, units, config }): the content,
-//     registered by index.js with `gladys.onWidgetGet(key, ...)`;
-//   - action(gladys, { actionKey, params, settings, config }) (optional): a
-//     tapped `button` carrying an `action`, registered with
-//     `gladys.onWidgetAction`.
-//
-// Check your contents in the tests with `validateWidgetContent` (exported by
-// the SDK, see test/widgets.test.js), or run with DEBUG=gladys-integration-sdk
-// to have the SDK log every violation of the vocabulary and the budget.
+// Budget (8 components, 2 texts): three tiles (steps, sleep, heart rate) and
+// one status list, which a setting hides. The figures are values, not bound
+// to device features: the widget works before the watch is added to Gladys.
+// Read only: no button.
 // -----------------------------------------------------------------------------
 
-import {
-  createLogger,
-  DEVICE_FEATURE_CATEGORIES,
-  DEVICE_TRANSPORTS,
-  WIDGET_COLORS,
-} from '@gladysassistant/integration-sdk';
-import { identifyDevice } from './devices/index.js';
-import { weatherStation } from './devices/weatherStation.js';
-import { plug } from './devices/plug.js';
-import { light } from './devices/light.js';
+import { WIDGET_COLORS } from '@gladysassistant/integration-sdk';
+import { deviceIds } from './device.js';
+import { deviceName } from './events.js';
+import { formatDateTime, formatDecimal, formatInteger, pick } from './i18n.js';
 
-const logger = createLogger({ name: 'widgets' });
+export const WIDGET_KEY = 'watch_summary';
 
-// Widget key, as declared in the manifest `widgets` field.
-export const DEMO_STATUS_WIDGET = 'demo_status';
+// Under this, the battery is worth a warning colour.
+const LOW_BATTERY = 20;
 
-// Keys of the `button` actions the demo_status content declares.
-const DEMO_STATUS_ACTIONS = { IDENTIFY_LIGHT: 'identify_light' };
-
-// How the plug transport reads in the status list.
-const TRANSPORT_STATUS = {
-  [DEVICE_TRANSPORTS.LOCAL]: { value: { en: 'Local', fr: 'Locale' }, color: WIDGET_COLORS.SUCCESS },
-  [DEVICE_TRANSPORTS.CLOUD]: { value: { en: 'Cloud', fr: 'Cloud' }, color: WIDGET_COLORS.INFO },
-  [DEVICE_TRANSPORTS.UNREACHABLE]: {
-    value: { en: 'Unreachable', fr: 'Injoignable' },
-    color: WIDGET_COLORS.DANGER,
+export const TEXT = {
+  steps: { en: 'Steps', fr: 'Pas', de: 'Schritte', es: 'Pasos' },
+  sleep: { en: 'Sleep', fr: 'Sommeil', de: 'Schlaf', es: 'Sueño' },
+  heart: { en: 'Heart rate', fr: 'Cœur', de: 'Puls', es: 'Pulso' },
+  watch: { en: 'Watch', fr: 'Montre', de: 'Uhr', es: 'Reloj' },
+  goal: { en: 'Step goal', fr: 'Objectif de pas', de: 'Schrittziel', es: 'Objetivo de pasos' },
+  resting: { en: 'Resting HR', fr: 'FC au repos', de: 'Ruhepuls', es: 'FC en reposo' },
+  lastData: {
+    en: 'Last data',
+    fr: 'Dernières données',
+    de: 'Letzte Daten',
+    es: 'Últimos datos',
+  },
+  export: { en: 'Export', fr: 'Export', de: 'Export', es: 'Exportación' },
+  late: {
+    en: 'Late: no new export',
+    fr: 'En retard : pas de nouvel export',
+    de: 'Verspätet: kein neuer Export',
+    es: 'Con retraso: sin nueva exportación',
+  },
+  unreadable: {
+    en: 'Unreadable, last figures',
+    fr: 'Illisible, derniers chiffres',
+    de: 'Nicht lesbar, letzte Werte',
+    es: 'Ilegible, últimas cifras',
+  },
+  waiting: {
+    en: 'Waiting for the first reading of the Gadgetbridge export…',
+    fr: 'En attente de la première lecture de l’export Gadgetbridge…',
+    de: 'Warte auf das erste Lesen des Gadgetbridge-Exports…',
+    es: 'Esperando la primera lectura de la exportación de Gadgetbridge…',
+  },
+  noWatch: {
+    en: 'No watch with health data in the export.',
+    fr: 'Aucune montre avec des données de santé dans l’export.',
+    de: 'Keine Uhr mit Gesundheitsdaten im Export.',
+    es: 'Ningún reloj con datos de salud en la exportación.',
   },
 };
 
-// A live tile references a feature by its external_id: read it from the
-// discovery payload itself, so the widget and the device never disagree.
-function featureExternalId(gladys, config, blueprint, category) {
-  const device = blueprint.buildDevice(gladys, config);
-  return device.features.find((feature) => feature.category === category).external_id;
-}
-
-function plugConnectionStatus(gladys, config) {
-  const { transport, degraded } = plug.transport(gladys, config);
-  const { value, color } = TRANSPORT_STATUS[transport];
-  if (degraded) {
-    return {
-      value: { en: `${value.en} (degraded mode)`, fr: `${value.fr} (mode dégradé)` },
-      color: WIDGET_COLORS.WARNING,
-    };
-  }
-  return { value, color };
-}
-
-export const WIDGETS = {
-  [DEMO_STATUS_WIDGET]: {
-    // `settings` holds the per-instance values of the declared `settings`
-    // (none here); `language` and `units` are those of the user viewing the
-    // dashboard, for the values you format yourself. Multi-language objects
-    // (`{ en, fr }`) are picked by the core, like everywhere else.
-    async get(gladys, { config }) {
-      logger.debug(`onWidgetGet <- ${DEMO_STATUS_WIDGET}`);
-      return {
-        // Reload policy: the computed parts below only change with the
-        // config, and index.js nudges the widget on every (re)connection and
-        // config update (see refreshWidgets) — the TTL is just a safety net.
-        ttl_seconds: 300,
-        components: [
-          // Device-bound tiles: LIVE, they follow the published states over
-          // the core's real-time path. No TTL, no nudge involved.
-          {
-            type: 'value',
-            label: { en: 'Temperature', fr: 'Température' },
-            icon: 'thermometer',
-            device_feature: featureExternalId(
-              gladys,
-              config,
-              weatherStation,
-              DEVICE_FEATURE_CATEGORIES.TEMPERATURE_SENSOR,
-            ),
-          },
-          {
-            type: 'value',
-            label: { en: 'Office plug', fr: 'Prise du bureau' },
-            icon: 'zap',
-            device_feature: featureExternalId(
-              gladys,
-              config,
-              plug,
-              DEVICE_FEATURE_CATEGORIES.ENERGY_SENSOR,
-            ),
-          },
-          // Computed rows: what the integration knows that no device feature
-          // carries. Served from the core cache until the TTL or a nudge.
-          {
-            type: 'status',
-            items: [
-              {
-                label: { en: 'Plug connection', fr: 'Connexion de la prise' },
-                icon: 'wifi',
-                ...plugConnectionStatus(gladys, config),
-              },
-              {
-                label: { en: 'Observed location', fr: 'Position observée' },
-                icon: 'map-pin',
-                value: `${config.latitude.toFixed(2)}, ${config.longitude.toFixed(2)}`,
-                color: WIDGET_COLORS.NEUTRAL,
-              },
-            ],
-          },
-          // `params` are declared HERE and sent back as-is: the handler never
-          // receives user input (a dashboard can hang on a public wall).
-          {
-            type: 'button',
-            label: { en: 'Identify the light', fr: 'Identifier la lampe' },
-            icon: 'eye',
-            style: 'secondary',
-            action: {
-              key: DEMO_STATUS_ACTIONS.IDENTIFY_LIGHT,
-              params: { device: light.deviceExternalId(gladys) },
-            },
-          },
-        ],
-      };
-    },
-
-    // Resolve an optional toast (string or multi-language object, ≤ 200
-    // characters). After a successful action the core drops the cached
-    // content and every open dashboard refetches it: no nudge needed.
-    async action(gladys, { actionKey, params, config }) {
-      logger.info(`onWidgetAction <- ${DEMO_STATUS_WIDGET}.${actionKey}`);
-      if (actionKey === DEMO_STATUS_ACTIONS.IDENTIFY_LIGHT) {
-        return identifyDevice(gladys, params.device, config);
-      }
-      // Throwing acks the action as failed: the message reaches the user.
-      throw new Error(`Unknown widget action: ${actionKey}`);
-    },
-  },
-};
+const unit = { bpm: { en: 'bpm', fr: 'bpm', de: 'bpm', es: 'ppm' }, hours: 'h' };
 
 /**
- * Freshness nudge: ask the core to re-pull every widget NOW instead of
- * waiting for the content TTL. Call it when you KNOW a computed content
- * changed (here: the config, which drives the plug transport and the observed
- * location) — and after every (re)connection, since the nudges are
- * fire-and-forget: rate-limited core-side to 1 per 10 s per widget, dropped
- * silently while disconnected.
+ * @param {object} options
+ * @param {import('./reader.js').WatchReading[]|null} options.watches the last reading, null if none
+ * @param {object|null} [options.problem] the status text of the current problem
+ * @param {boolean} [options.late] the export is older than the configured delay
+ * @param {object} options.gladys for the names given in Gladys
+ * @param {{ stepGoal: number }} options.config
+ * @param {{ device?: string, hide_details?: boolean }} [options.settings]
+ * @param {string} options.language the language of the dashboard user
  */
-export function refreshWidgets(gladys) {
-  for (const key of Object.keys(WIDGETS)) {
-    gladys.requestWidgetRefresh(key);
+export function buildWatchContent({
+  watches,
+  problem = null,
+  late = false,
+  gladys,
+  config,
+  settings = {},
+  language,
+}) {
+  const t = (text) => pick(text, language);
+  if (!watches) {
+    return {
+      ttl_seconds: 60,
+      components: [{ type: 'text', variant: 'body', text: t(problem ?? TEXT.waiting) }],
+    };
   }
+  const watch =
+    watches.find((item) => deviceIds(gladys, item.identifier).device === settings.device) ??
+    watches[0];
+  if (!watch) {
+    return {
+      ttl_seconds: 300,
+      components: [{ type: 'text', variant: 'body', text: t(TEXT.noWatch) }],
+    };
+  }
+
+  const reached = watch.steps !== null && watch.steps >= config.stepGoal;
+  const components = [
+    {
+      type: 'value',
+      label: t(TEXT.steps),
+      icon: 'activity',
+      value: watch.steps ?? '–',
+      ...(reached ? { color: WIDGET_COLORS.SUCCESS } : {}),
+    },
+    {
+      type: 'value',
+      label: t(TEXT.sleep),
+      icon: 'moon',
+      value: watch.sleepMinutes === null ? '–' : formatDecimal(watch.sleepMinutes / 60, language),
+      unit: unit.hours,
+    },
+    {
+      type: 'value',
+      label: t(TEXT.heart),
+      icon: 'heart',
+      value: watch.heartRate ?? '–',
+      unit: t(unit.bpm),
+    },
+  ];
+  if (settings.hide_details === true) {
+    return { ttl_seconds: 300, components };
+  }
+
+  const items = [];
+  items.push({
+    label: t(TEXT.watch),
+    value: clip(
+      watch.battery === null
+        ? deviceName(gladys, watch)
+        : `${deviceName(gladys, watch)} · ${watch.battery} %`,
+    ),
+    icon: 'watch',
+    color:
+      watch.battery !== null && watch.battery <= LOW_BATTERY
+        ? WIDGET_COLORS.WARNING
+        : WIDGET_COLORS.NEUTRAL,
+  });
+  if (watch.steps !== null) {
+    const percent = Math.round((watch.steps / config.stepGoal) * 100);
+    items.push({
+      label: t(TEXT.goal),
+      value: `${formatInteger(watch.steps, language)} / ${formatInteger(config.stepGoal, language)} (${percent} %)`,
+      icon: reached ? 'check-circle' : 'target',
+      color: reached ? WIDGET_COLORS.SUCCESS : WIDGET_COLORS.NEUTRAL,
+    });
+  }
+  if (watch.restingHeartRate !== null) {
+    items.push({
+      label: t(TEXT.resting),
+      value: `${watch.restingHeartRate} ${t(unit.bpm)}`,
+      icon: 'heart',
+      color: WIDGET_COLORS.NEUTRAL,
+    });
+  }
+  if (watch.lastData !== null) {
+    items.push({
+      label: t(TEXT.lastData),
+      value: formatDateTime(watch.lastData, language),
+      icon: 'refresh-cw',
+      color: WIDGET_COLORS.NEUTRAL,
+    });
+  }
+  if (late || problem) {
+    items.unshift({
+      label: t(TEXT.export),
+      value: clip(t(problem ? TEXT.unreadable : TEXT.late)),
+      icon: 'alert-triangle',
+      color: WIDGET_COLORS.WARNING,
+    });
+  }
+  components.push({ type: 'status', items });
+  return { ttl_seconds: 300, components };
+}
+
+/** A status value holds 40 characters. */
+function clip(text) {
+  return text.length > 40 ? `${text.slice(0, 39)}…` : text;
 }
