@@ -144,8 +144,8 @@ number of watches and the date of the newest data, or in red with the reason
   sleep of the others with its own analysis, which the integration does not
   reproduce. Its figure may differ a little from the one of the app, which
   can refine sleep stages.
-- The sleep of the night counts the time asleep from 18:00 the day before to
-  noon: a nap in the afternoon is not counted.
+- The sleep of the night counts the time asleep from 18:00 the day before to noon: a nap in the afternoon is not counted. Before noon, the night counts
+  once its last sleep ends after 04:00; until then the night before stays.
 - Large databases (hundreds of MB) are copied at each new export: keep an
   eye on the disk of Gladys.
 

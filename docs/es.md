@@ -157,7 +157,7 @@ Gadgetbridge, ilegible).
   integración no reproduce. La cifra puede diferir un poco de la de la
   aplicación, que puede afinar las fases del sueño.
 - El sueño de la noche cuenta el tiempo dormido desde las 18:00 del día
-  anterior hasta mediodía: una siesta por la tarde no cuenta.
+  anterior hasta mediodía: una siesta por la tarde no cuenta. Antes de mediodía, la noche cuenta cuando su último sueño termina después de las 4:00; hasta entonces se mantiene la noche anterior.
 - Las bases grandes (cientos de MB) se copian en cada nueva exportación:
   vigile el disco de Gladys.
 

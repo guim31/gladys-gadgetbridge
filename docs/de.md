@@ -158,7 +158,7 @@ lesbar).
   die die Integration nicht nachbildet. Der Wert kann etwas von dem der App
   abweichen, die Schlafphasen verfeinern kann.
 - Der Schlaf der Nacht zählt die geschlafene Zeit von 18 Uhr am Vortag bis
-  Mittag: Ein Mittagsschlaf am Nachmittag zählt nicht.
+  Mittag: Ein Mittagsschlaf am Nachmittag zählt nicht. Vor Mittag zählt die Nacht, sobald ihr letzter Schlaf nach 4 Uhr endet; bis dahin bleibt die Nacht davor.
 - Große Datenbanken (Hunderte MB) werden bei jedem neuen Export kopiert:
   Behalte den Speicherplatz von Gladys im Blick.
 

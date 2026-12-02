@@ -158,7 +158,7 @@ Gadgetbridge, illisible).
   que l'intégration ne reproduit pas. Le chiffre peut différer un peu de
   celui de l'application, qui affine les phases de sommeil.
 - Le sommeil de la nuit compte le temps endormi de 18 h la veille à midi :
-  une sieste l'après-midi n'est pas comptée.
+  une sieste l'après-midi n'est pas comptée. Avant midi, la nuit compte une fois son dernier sommeil fini après 4 h ; jusque-là, la nuit précédente reste.
 - Les grosses bases (des centaines de Mo) sont copiées à chaque nouvel
   export : surveillez le disque de Gladys.
 
