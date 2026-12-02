@@ -30,6 +30,12 @@ Gladys before reporting a problem.
 
 In scope: the code of this repository and the Docker image it publishes.
 
+The integration reads the Gadgetbridge export put in its folder
+(`/data/gadgetbridge`), read-only, and keeps under `/data` a private copy of
+it (`cache/export-copy.db`, health data) and a small state file
+(`gadgetbridge.json`: what the scene triggers already announced). It stores
+no secret and opens no network connection other than the one to Gladys.
+
 Out of scope: Gladys Assistant itself (see its
 [security policy](https://github.com/GladysAssistant/Gladys/security/policy)),
-and the third-party services and devices the integration talks to.
+Gadgetbridge, the sync tool that brings the export, and the watches.

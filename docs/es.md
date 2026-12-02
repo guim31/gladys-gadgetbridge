@@ -1,0 +1,175 @@
+# Gadgetbridge
+
+Lleva a Gladys los datos de su reloj o pulsera a través de
+[Gadgetbridge](https://gadgetbridge.org), la aplicación Android libre que
+habla con los relojes sin la nube de su fabricante: pasos del día, frecuencia
+cardíaca, frecuencia cardíaca en reposo, sueño de la noche, batería y fecha de
+los últimos datos, para cada reloj.
+
+Gadgetbridge no tiene interfaz de red: la integración lee la **exportación de
+la base de datos** que Gadgetbridge escribe con regularidad, sincronizada con
+la máquina de Gladys mediante Syncthing, Nextcloud o cualquier otra
+herramienta. Todo se queda en casa.
+
+> Desarrollada sin el hardware: sus comentarios son bienvenidos. El lector se
+> ha probado con bases construidas según el esquema de Gadgetbridge (Mi Band
+> y Amazfit, Xiaomi, Bangle.js, Pebble), no con su reloj.
+
+## Requisitos
+
+- Gladys Assistant 5.1 o posterior.
+- Gadgetbridge en un teléfono Android, emparejado con su reloj o pulsera.
+- Una forma de copiar con regularidad un archivo del teléfono a la máquina de
+  Gladys: [Syncthing](https://syncthing.net) (recomendado), Nextcloud, una
+  carpeta compartida Samba…
+- Acceso a la máquina de Gladys, para preparar la carpeta sincronizada.
+
+## Configuración
+
+### 1. Activar la exportación automática en Gadgetbridge
+
+En Gadgetbridge, abra el menú lateral, luego **Ajustes → Automatizaciones**, y
+active la **exportación de la base de datos** (no la exportación ZIP: la
+integración lee la base SQLite). Elija una carpeta del teléfono que comparta
+su herramienta de sincronización, y un intervalo: cada hora es un buen
+equilibrio. El botón **Run AutoExport now** (según la traducción de la
+aplicación) escribe una primera exportación al instante. El archivo se llama
+`Gadgetbridge`, sin extensión. Vea la
+[documentación de Gadgetbridge](https://gadgetbridge.org/internals/automations/auto-export/).
+
+### 2. Llevar la exportación a la carpeta de la integración
+
+Gladys da a cada integración **una sola carpeta de su máquina**, y la
+integración no puede abrir ninguna otra. Con una instalación estándar, la
+exportación va en:
+
+```
+/var/lib/gladysassistant/external-integrations/ext-guim31-gladys-gadgetbridge/gadgetbridge
+```
+
+Se crea en el primer arranque de la integración. Haga que la sincronización
+llegue ahí (una carpeta de Syncthing con esta ruta), o monte ahí en solo
+lectura la carpeta donde su herramienta deja el archivo:
+`mount --bind -o ro /srv/sync/phone /var/lib/gladysassistant/external-integrations/ext-guim31-gladys-gadgetbridge/gadgetbridge`,
+y reinicie la integración. Un enlace simbólico a una carpeta exterior no
+funciona. La integración se ejecuta como usuario 1000: el archivo debe ser
+legible para él.
+
+### 3. Configurar la integración
+
+- **Archivo de exportación**: vacío, se lee el archivo SQLite más reciente de
+  la carpeta (y de sus subcarpetas, un nivel más abajo). Indique un archivo
+  (`Gadgetbridge`, `telefono/Gadgetbridge`) cuando varios teléfonos exportan
+  ahí.
+- **Objetivo diario de pasos**: lo usan el desencadenante de escena y el
+  widget.
+- **Exportación con retraso tras**: sin nueva exportación durante ese tiempo,
+  el widget avisa y se activa el desencadenante «Exportación con retraso».
+- **Idioma de los nombres de funciones**: los nombres de las funciones cuando
+  se añade un reloj, y el idioma de las fechas.
+
+Pulse después **Comprobar la exportación**: la respuesta indica el archivo
+leído, cuántos relojes contiene y la fecha de los datos más recientes.
+
+## Los dispositivos
+
+Cada reloj o pulsera de la exportación aparece en **Descubrir**, con el
+nombre dado en Gadgetbridge. Añada los que quiera. Los dispositivos sin datos
+de salud (auriculares, luces…) se descartan. Cada reloj tiene:
+
+| Función                             | Valor                                                    |
+| ----------------------------------- | -------------------------------------------------------- |
+| Pasos de hoy                        | desde medianoche, en la zona horaria de Gladys           |
+| Frecuencia cardíaca (ppm)           | la última medida válida, de menos de 24 h                |
+| Frecuencia cardíaca en reposo (ppm) | calculada por el reloj, últimos tres días                |
+| Sueño de anoche                     | horas dormidas, de las 18:00 del día anterior a mediodía |
+| Batería                             | porcentaje                                               |
+| Últimos datos recibidos             | fecha de los datos más recientes del reloj               |
+
+Un valor que la exportación no contiene (sin sensor cardíaco, sueño ilegible
+para esa familia) queda vacío: nunca un falso cero. La exportación se mira
+cada minuto y solo se vuelve a leer cuando ha cambiado, y a medianoche.
+
+## Widget
+
+**Resumen del reloj**: pasos (en verde al alcanzar el objetivo), sueño de la
+noche y frecuencia cardíaca como mosaicos, luego el reloj con su batería, el
+avance hacia el objetivo, la frecuencia en reposo y la fecha de los últimos
+datos. Ajustes: el reloj que mostrar (vacío: el primero) y un interruptor
+para ocultar las líneas de detalle. Una línea de alerta indica una
+exportación con retraso o ilegible.
+
+## Desencadenantes de escena
+
+- **Gadgetbridge: objetivo de pasos alcanzado**: los pasos del día de un
+  reloj han alcanzado el objetivo. Una vez al día por reloj, se conoce en la
+  próxima exportación. Filtro: el reloj. Variables: reloj, pasos de hoy,
+  objetivo de pasos.
+- **Gadgetbridge: exportación con retraso**: ninguna exportación nueva desde
+  el plazo de la configuración (puede que el teléfono ya no sincronice). Una
+  vez por exportación. Variables: horas desde la exportación, fecha de la
+  última exportación.
+
+## Acción de configuración
+
+**Comprobar la exportación** lee la exportación al instante y responde con el
+archivo, el número de relojes y la fecha de los datos más recientes, o en
+rojo con el motivo (ningún archivo, no es una base SQLite, no es la de
+Gadgetbridge, ilegible).
+
+## Ejemplos de escenas
+
+- «Objetivo de pasos alcanzado» → enviar «Bien hecho {{watch}}: {{steps}}
+  pasos hoy» por Telegram.
+- «Exportación con retraso» → enviar un mensaje: «Ninguna exportación de
+  Gadgetbridge desde hace {{hours}} h, compruebe el teléfono».
+- Cada mañana a las 9:00, si «Sueño de anoche» del reloj es inferior a 6 h →
+  atenuar las luces por la noche.
+
+## Solución de problemas
+
+- **«Todavía no hay ninguna exportación de Gadgetbridge»**: la carpeta está
+  vacía, o el archivo lleva aún el nombre temporal oculto de la herramienta
+  de sincronización. Compruebe la ruta de arriba y lance una exportación al
+  instante desde Gadgetbridge.
+- **«No es una base SQLite»**: se eligió la exportación ZIP, u otro archivo.
+  Active la exportación de la base de datos.
+- **«La integración no puede leer el archivo de exportación»**: dé permisos
+  de lectura al usuario 1000.
+- **Falta un reloj**: todavía no tiene pasos, pulso ni sueño en la
+  exportación; sincronícelo primero en Gadgetbridge.
+- **Sin duración del sueño**: la integración lee el sueño de Xiaomi (nuevo
+  protocolo), Mi Band 2 y posteriores, Amazfit, Bangle.js y PineTime. Las
+  demás familias dejan la función vacía.
+- **Los pasos van por detrás del reloj**: son los de la última exportación,
+  que solo contiene lo que el reloj sincronizó con el teléfono.
+
+## Límites
+
+- Los datos son tan recientes como la exportación: una exportación por hora
+  da cifras de hasta una hora de antigüedad, más el tiempo que tarda el reloj
+  en sincronizar con el teléfono.
+- Los pasos y la frecuencia cardíaca se leen para todas las familias que
+  guardan muestras de actividad (Mi Band, Amazfit, Xiaomi, Huawei, Garmin,
+  Pebble, Bangle.js, PineTime, Fossil…). El sueño solo para Xiaomi (nuevo
+  protocolo), Mi Band 2 y posteriores, Amazfit, Bangle.js y PineTime:
+  Gadgetbridge calcula el de los demás con su propio análisis, que la
+  integración no reproduce. La cifra puede diferir un poco de la de la
+  aplicación, que puede afinar las fases del sueño.
+- El sueño de la noche cuenta el tiempo dormido desde las 18:00 del día
+  anterior hasta mediodía: una siesta por la tarde no cuenta. Antes de mediodía, la noche cuenta cuando su último sueño termina después de las 4:00; hasta entonces se mantiene la noche anterior.
+- Las bases grandes (cientos de MB) se copian en cada nueva exportación:
+  vigile el disco de Gladys.
+
+## Privacidad y datos
+
+- Los datos de salud se quedan en casa: teléfono, herramienta de
+  sincronización, Gladys. Sin nube ni cuenta.
+- La exportación solo se lee, nunca se modifica. La integración lee una
+  copia privada, guardada en su propia carpeta (`cache/export-copy.db`) y
+  sustituida en cada nueva exportación; desinstalar la integración la
+  elimina.
+- Los registros nunca contienen una cifra de salud ni la dirección de un
+  reloj.
+- Gadgetbridge, Syncthing y Nextcloud son marcas de sus propietarios; esta
+  integración no está afiliada al proyecto Gadgetbridge.

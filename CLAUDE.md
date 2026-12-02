@@ -32,15 +32,19 @@ pushing.
 
 ```
 index.js                          SDK wiring only: handlers registered before connect()
-src/devices/index.js              registry of the device blueprints + dispatch helpers
-src/devices/<type>.js             one device type per file (buildDevice, onPoll, onSetValue...)
-src/scenes.js                     scene action handlers (manifest `scene_actions`)
-src/widgets.js                    dashboard widget handlers (manifest `widgets`)
+src/app.js                        the whole wiring: check timer, cycle, action, widget, lifecycle
+src/source.js                     finds the export in /data/gadgetbridge, makes a private copy
+src/reader.js                     reads the copy (node:sqlite, read-only): one reading per watch
+src/device.js                     Gladys device and states of a watch
+src/events.js                     scene triggers (step goal, export late), announced once
+src/widgets.js                    `watch_summary` widget
+src/i18n.js                       every text, four languages
 src/config.js                     DEFAULT_CONFIG (mirrors the manifest defaults) + normalization
-src/weather.js                    example driver (Open-Meteo)
-gladys-assistant-integration.json manifest: name, config_schema, actions, image...
-docs/en.md, docs/fr.md            user documentation, re-hosted by Gladys (mandatory)
-test/                             node --test, against the SDK's fake Gladys (integration-sdk/testing)
+src/store.js, src/issues.js       small state under /data, failures logged once
+gladys-assistant-integration.json manifest
+docs/{en,fr,de,es}.md             user documentation, re-hosted by Gladys
+test/helpers/gadgetbridge-db.js   builds Gadgetbridge databases from the app's schema
+test/                             node --test, against the SDK's fake Gladys
 .github/scripts/release.mjs       release helpers (manifest bump, changelog), tested in test/
 ```
 
@@ -222,6 +226,30 @@ code de ce dépôt. Compléter ce fichier quand un nouveau piège est découvert
 - Les filtres de scène ne font qu'égalité et appartenance : un seuil reste le travail d'un capteur.
 - **Les clés de widgets, de déclencheurs et d'actions sont figées une fois publiées.**
 - `gladys_version` `>=5.1.0` dès qu'il y a widgets, déclencheurs ou actions de scène.
+
+## Gadgetbridge (cette intégration)
+
+- **Source** : l'export automatique de la base (Paramètres → Automatisations, fichier `Gadgetbridge` sans
+  extension), synchronisé dans `/data/gadgetbridge` (sur l'hôte
+  `/var/lib/gladysassistant/external-integrations/ext-guim31-gladys-gadgetbridge/gadgetbridge`). Aucun autre
+  dossier de l'hôte ne se choisit (voir gladys-file-watch). Le dossier est regardé chaque minute (`stat`), relu
+  seulement si taille/mtime changent ou si le jour change.
+- **Jamais lu en place** : copie dans `/data/cache/export-copy.db` (chmod 600, la copie garde sinon le mode
+  lecture seule de l'export), en-tête WAL (octets 18-19 = 2) repassé à 1 sur la copie, puis ouverture
+  `readOnly`. Sans cela, un export en WAL dans un dossier en lecture seule ne s'ouvre pas.
+- **`node:sqlite`** (Node ≥ 22.13 sans option, avertissement « experimental » sur Node 22) : aucune
+  dépendance native. Les tests générant leurs bases doivent écrire dans **une transaction** : une écriture
+  par ligne fait une synchro disque chacune (40 s par base au lieu de 0,4 s).
+- **Schéma greenDAO** (`GBDaoGenerator.java`, schéma 164) : noms en majuscules avec `_`, mais `BangleJS` donne
+  `BANGLE_JSACTIVITY_SAMPLE` (pas de `_` avant `ACTIVITY`) : filtrer sur le suffixe `ACTIVITY_SAMPLE`. Les
+  échantillons d'activité ont `TIMESTAMP` en **secondes**, les « time samples » (repos, sommeil Xiaomi,
+  résumés) en **millisecondes**. `BATTERY_LEVEL.TIMESTAMP` en secondes, index 0 = batterie principale.
+- **Sommeil** : seulement là où il se lit sans l'analyse de l'appli. Huami (`MI_BAND_ACTIVITY_SAMPLE` sauf
+  `TYPE_NAME = 'MIBAND'`, `HUAMI_EXTENDED_ACTIVITY_SAMPLE`) : `RAW_KIND & 0xf`, 9 léger, 11 profond, 0 et 10
+  prolongent le type précédent (cherché avant la fenêtre). Zepp OS (`HUAMI_EXTENDED_ACTIVITY_SAMPLE`) : codes **propres**, 120 sommeil (121-122 affinés), 123 éveil, 64 course : surtout pas le masque Huami (120 & 0xf = 8). Bangle.js et PineTime : codes `ActivityKind`
+  (2, 4, 0x01000000). Xiaomi : `XIAOMI_SLEEP_TIME_SAMPLE.TOTAL_DURATION` en minutes. Fenêtre : 18 h la veille → midi (fuseau `TZ`) ; avant midi, la nuit précédente reste tant que celle en cours n'est pas finie (sinon la valeur tombe à 0 à minuit).
+- Fréquence cardiaque valide : 25 à 250 (Gadgetbridge stocke 0, 255 ou -1 sans mesure), de moins de 24 h ; batterie de moins de 3 jours (sinon le heartbeat republierait une vieille valeur comme fraîche).
+- Événements de scène marqués « annoncés » seulement après acceptation par Gladys ; un export illisible n'est recopié que s'il change.
 
 ## Store
 
